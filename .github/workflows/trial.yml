@@ -7,7 +7,7 @@ on:
     inputs:
       harness: {description: "release asset name of the harness bundle", default: "harness-v2yw.enc"}
       tasks: {description: "JSON list of task names", default: '["seismic-diaphragm-shear"]'}
-      model: {description: "stub, stubtools (40 tool calls, no model: times the tool path) or oat", default: "stub"}
+      model: {description: "stub, stubtools (40 tool calls, no model: times the tool path), oat, or remote (model served from the SLIME host)", default: "stub"}
       kit_ref: {description: "google-research/ple commit", default: "5cf736f"}
       minutes: {description: "job timeout minutes", default: "340"}
       draws: {description: "JSON list of draw labels, one job per task x draw", default: '[1]'}
@@ -50,10 +50,27 @@ jobs:
           uv tool install -q harbor==0.20.0 --with websockets
           cd kit && uv sync -q
       - name: model
-        env: {OAT_TOKEN: "${{ secrets.OAT_TOKEN }}"}
+        env: {OAT_TOKEN: "${{ secrets.OAT_TOKEN }}", REMOTE_KEY: "${{ secrets.REMOTE_KEY }}", TRIAL_KEY: "${{ secrets.TRIAL_KEY }}", GH_TOKEN: "${{ github.token }}"}
         run: |
           KEY=$(openssl rand -hex 16); echo "::add-mask::$KEY"
-          if [ "${{ inputs.model }}" = oat ]; then
+          if [ "${{ inputs.model }}" = remote ]; then
+            # the Claude login stays on the SLIME host; relay.py only passes bytes to its keyed tunnels
+            # the tunnel domain rotates: a loop re-reads the encrypted URL pair the host publishes (asset remote-urls.enc)
+            [ -n "$REMOTE_KEY" ] || { echo "no REMOTE_KEY secret"; exit 2; }
+            KEY=$REMOTE_KEY; umask 077; printf %s "$TRIAL_KEY" > "$RUNNER_TEMP/tk"
+            cat > "$RUNNER_TEMP/urls.sh" <<'LOOP'
+          while true; do
+            gh release download assets -R "$1" -p remote-urls.enc -O "$RUNNER_TEMP/u.enc" --clobber 2>/dev/null &&
+              openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/u.enc" -out "$RUNNER_TEMP/urls.tmp" -pass file:"$RUNNER_TEMP/tk" &&
+              mv "$RUNNER_TEMP/urls.tmp" "$RUNNER_TEMP/urls"
+            sleep 30
+          done
+          LOOP
+            nohup bash "$RUNNER_TEMP/urls.sh" "${{ github.repository }}" > urls.log 2>&1 &
+            nohup python3 -I ci/relay.py 4202 "@$RUNNER_TEMP/urls:1" > proxy.log 2>&1 &
+            nohup python3 -I ci/relay.py 4101 "@$RUNNER_TEMP/urls:2" > judge.log 2>&1 &
+            sleep 8
+          elif [ "${{ inputs.model }}" = oat ]; then
             [ -n "$OAT_TOKEN" ] || { echo "no OAT_TOKEN secret"; exit 2; }
             umask 077; printf %s "$OAT_TOKEN" > "$RUNNER_TEMP/oat"
             BIND_ADDRS=127.0.0.1,172.17.0.1 MODEL_PROXY_KEY=$KEY OAT_TOKEN_FILE=$RUNNER_TEMP/oat USAGE_LOG=$PWD/usage.jsonl \
