@@ -35,8 +35,8 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}", TRIAL_KEY: "${{ secrets.TRIAL_KEY }}"}
         run: |
           printf %s "$TRIAL_KEY" > k
-          # plain release URL, no API call: the repo's GITHUB_TOKEN allows 1000 requests an hour and polling jobs used it up
-          # (23 Dec 18:29, "release not found" on assets that exist). The rate_limit call itself is free.
+          # plain release URL, no API call: the repo's GITHUB_TOKEN has 5000 requests an hour and the polling jobs used them all
+          # (23 Dec 18:27-18:33: "release not found" on assets that exist; job 158845670423 printed 0 of 5000 left). The rate_limit call itself is free.
           gh api rate_limit --jq '"api core: \(.resources.core.remaining) of \(.resources.core.limit) left, resets \(.resources.core.reset|todate)"' || true
           for a in "${{ inputs.harness }}" "task-${{ matrix.task }}.enc"; do
             curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o "$a" "https://github.com/${{ github.repository }}/releases/download/assets/$a"
