@@ -45,6 +45,10 @@ jobs:
           dec "${{ inputs.harness }}" h.tgz && mkdir -p sub && tar -C sub -xzf h.tgz && mv sub/build entry
           [ -f entry/.git ] && rm -f entry/.git; [ -d entry/.git ] || (cd entry && git init -q -b main && git add -A && git -c user.name=SLIME -c user.email=ple@iftodo.ai commit -qm entry && git rev-parse --short HEAD)
           dec "task-${{ matrix.task }}.enc" t.tgz && mkdir -p tasks && tar -C tasks -xzf t.tgz
+          # lv-cable-sizing, eor-review-corrections and foundation-strategy ship tests/grading/logs/judge_cache, made by a local
+          # grading (empty). Extracted here it belongs to the runner user, and the grader container cannot write it: every lv-cable
+          # trial ended in "PermissionError ... /grader/logs/judge_cache" (51399197867, 51401181773). Drop it and open the folder.
+          find tasks -type d -name judge_cache -prune -exec rm -rf {} + ; chmod -R a+rwX tasks
           rm -f k h.tgz t.tgz *.enc; ls tasks entry | head -30
       - name: kit (stock + kit.patch) and harbor
         run: |
