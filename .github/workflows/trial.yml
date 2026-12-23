@@ -14,6 +14,7 @@ on:
       draws: {description: "JSON list of draw labels, one job per task x draw", default: '[1]'}
       upstream_model: {description: "model=remote only: serve this model upstream instead of the declared one (oat_proxy ALT list; cross-model dev table only)", default: ""}
       regrade_run: {description: "if set: no harness run; regrade job r-TASK-dDRAW of this earlier run id (kit --regrade)", default: ""}
+      gemini_key: {description: "optional: release asset holding an encrypted Gemini API key; appended to ci.env as GEMINI_API_KEY (entries declaring gemini/<model>)", default: ""}
 jobs:
   trial:
     runs-on: ubuntu-latest
@@ -100,6 +101,15 @@ jobs:
           printf 'MODEL_PROXY_URL=http://localhost:4202\nMODEL_PROXY_KEY=%s\nJUDGE_BASE_URL=http://172.17.0.1:4101/v1\nJUDGE_API_KEY=%s\nJUDGE_MODEL=claude-opus-5-5\n' "$KEY" "$KEY" > ci.env
           curl -s -m 20 -X POST localhost:4202/v1/chat/completions -H "authorization: Bearer $KEY" -H 'content-type: application/json' \
             -d '{"model":"claude-opus-5-5","max_tokens":8,"messages":[{"role":"user","content":"Say OK"}]}' | head -c 300; echo
+      - name: gemini key (optional)
+        if: inputs.gemini_key != ''
+        env: {TRIAL_KEY: "${{ secrets.TRIAL_KEY }}"}
+        run: |
+          umask 077; printf %s "$TRIAL_KEY" > k
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o g.enc "https://github.com/${{ github.repository }}/releases/download/assets/${{ inputs.gemini_key }}"
+          G=$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in g.enc -pass file:k); echo "::add-mask::$G"; rm -f k g.enc
+          printf 'GEMINI_API_KEY=%s\n' "$G" >> ci.env
+          echo "gemini key added to ci.env"
       - name: regrade (instead of a harness run)
         if: inputs.regrade_run != ''
         env: {GH_TOKEN: "${{ github.token }}", TRIAL_KEY: "${{ secrets.TRIAL_KEY }}"}
