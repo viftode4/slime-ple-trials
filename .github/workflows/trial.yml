@@ -34,7 +34,12 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}", TRIAL_KEY: "${{ secrets.TRIAL_KEY }}"}
         run: |
           printf %s "$TRIAL_KEY" > k
-          gh release download assets -R "${{ github.repository }}" -p "${{ inputs.harness }}" -p "task-${{ matrix.task }}.enc"
+          # plain release URL, no API call: the repo's GITHUB_TOKEN allows 1000 requests an hour and polling jobs used it up
+          # (23 Dec 18:29, "release not found" on assets that exist). The rate_limit call itself is free.
+          gh api rate_limit --jq '"api core: \(.resources.core.remaining) of \(.resources.core.limit) left, resets \(.resources.core.reset|todate)"' || true
+          for a in "${{ inputs.harness }}" "task-${{ matrix.task }}.enc"; do
+            curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o "$a" "https://github.com/${{ github.repository }}/releases/download/assets/$a"
+          done
           dec(){ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$1" -out "$2" -pass file:k; }
           dec "${{ inputs.harness }}" h.tgz && mkdir -p sub && tar -C sub -xzf h.tgz && mv sub/build entry
           [ -f entry/.git ] && rm -f entry/.git; [ -d entry/.git ] || (cd entry && git init -q -b main && git add -A && git -c user.name=SLIME -c user.email=ple@iftodo.ai commit -qm entry && git rev-parse --short HEAD)
@@ -62,10 +67,10 @@ jobs:
             KEY=$REMOTE_KEY; umask 077; printf %s "$TRIAL_KEY" > "$RUNNER_TEMP/tk"
             cat > "$RUNNER_TEMP/urls.sh" <<'LOOP'
           while true; do
-            gh release download assets -R "$1" -p remote-urls.enc -O "$RUNNER_TEMP/u.enc" --clobber 2>/dev/null &&
+            curl -fsSL -m 30 -o "$RUNNER_TEMP/u.enc" "https://github.com/$1/releases/download/assets/remote-urls.enc" &&
               openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/u.enc" -out "$RUNNER_TEMP/urls.tmp" -pass file:"$RUNNER_TEMP/tk" &&
               mv "$RUNNER_TEMP/urls.tmp" "$RUNNER_TEMP/urls"
-            sleep 30
+            sleep 60
           done
           LOOP
             nohup bash "$RUNNER_TEMP/urls.sh" "${{ github.repository }}" > urls.log 2>&1 &
