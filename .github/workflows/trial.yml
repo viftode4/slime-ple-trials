@@ -11,6 +11,7 @@ on:
       kit_ref: {description: "google-research/ple commit", default: "5cf736f"}
       minutes: {description: "job timeout minutes", default: "340"}
       draws: {description: "JSON list of draw labels, one job per task x draw", default: '[1]'}
+      upstream_model: {description: "model=remote only: serve this model upstream instead of the declared one (oat_proxy ALT list; cross-model dev table only)", default: ""}
       regrade_run: {description: "if set: no harness run; regrade job r-TASK-dDRAW of this earlier run id (kit --regrade)", default: ""}
 jobs:
   trial:
@@ -68,7 +69,8 @@ jobs:
           done
           LOOP
             nohup bash "$RUNNER_TEMP/urls.sh" "${{ github.repository }}" > urls.log 2>&1 &
-            nohup python3 -I ci/relay.py 4202 "@$RUNNER_TEMP/urls:1" > proxy.log 2>&1 &
+            UM="${{ inputs.upstream_model }}"
+            nohup python3 -I ci/relay.py 4202 "@$RUNNER_TEMP/urls:1" ${UM:+/m/$UM} > proxy.log 2>&1 &
             nohup python3 -I ci/relay.py 4101 "@$RUNNER_TEMP/urls:2" > judge.log 2>&1 &
             sleep 8
           elif [ "${{ inputs.model }}" = oat ]; then

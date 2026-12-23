@@ -15,6 +15,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 KEY = os.environ["MODEL_PROXY_KEY"]
 TOKEN = open(os.path.expanduser(os.environ["OAT_TOKEN_FILE"])).read().strip()
 MODEL = os.environ.get("PROXY_MODEL", "claude-opus-5-5")
+# ple 23 Dec: a run may ask for another upstream model by path prefix /m/<name>/ (relay.py 3rd arg, trial.yml input
+# upstream_model). The harness still declares MODEL; the request's model is rewritten to <name> for that run only, so
+# runs in flight on MODEL are untouched. Used for the cross-model dev table (rubric criterion 3), never for an entry.
+ALT = set(filter(None, os.environ.get("PROXY_ALT_MODELS", "claude-haiku-5-5,claude-sonnet-5-5").split(",")))
 UP = "api.anthropic.com"
 HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host", "x-api-key", "authorization",
        "proxy-connection", "te", "trailer", "upgrade", "accept-encoding"}
@@ -88,7 +92,7 @@ def record(path, status, req, hdrs, u, secs):
     try:
         with open(USAGE, "a") as f:
             f.write(json.dumps({"t": round(time.time(), 1), "path": path, "status": status,
-                                "effort": (req.get("output_config") or {}).get("effort"),
+                                "effort": (req.get("output_config") or {}).get("effort"), "model": req.get("model"),
                                 "session": hdrs.get("x-claude-code-session-id") or hdrs.get("X-Claude-Code-Session-Id"),
                                 "usage": u, "secs": round(secs, 1)}) + "\n")
     except Exception:
@@ -117,7 +121,16 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def alt(self):
+        """Strips a /m/<name> prefix from self.path; returns <name>, "" for none, or None if not allowed."""
+        if not self.path.startswith("/m/"):
+            return ""
+        seg = self.path.split("/", 3)
+        self.path = "/" + (seg[3] if len(seg) > 3 else "")
+        return seg[2] if seg[2] in ALT else None
+
     def do_GET(self):
+        self.alt()
         if self.path.rstrip("/").endswith("/models"):
             return self.send_json(200, {"object": "list", "data": [{"id": MODEL, "object": "model"}]})
         self.send_json(404, {"error": "not found"})
@@ -132,9 +145,13 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             return self.send_json(400, {"error": {"type": "invalid_request_error", "message": "bad json"}})
         model = req.get("model", "")
-        if model != MODEL:
-            log("403 model", model)
+        alt = self.alt()
+        if model != MODEL or alt is None:
+            log("403 model", model, alt)
             return self.send_json(403, {"error": {"type": "permission_error", "message": f"key serves {MODEL} only"}})
+        if alt:
+            req["model"] = model = alt
+            body = json.dumps(req).encode()
         path = self.path.split("?")[0].rstrip("/")
         if path.endswith("/chat/completions"):
             return self.chat(req, t0)

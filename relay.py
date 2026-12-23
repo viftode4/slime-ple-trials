@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 SRC = sys.argv[2]
+SUFFIX = sys.argv[3].rstrip("/") if len(sys.argv) > 3 else ""  # e.g. /m/claude-haiku-5-5: oat_proxy.py picks that upstream model
 
 
 def upstream():
@@ -50,7 +51,7 @@ class H(BaseHTTPRequestHandler):
             c = http.client.HTTPSConnection(UP.hostname, UP.port or 443, timeout=900)
             try:
                 hdr["host"] = UP.hostname
-                c.request(method, (UP.path.rstrip("/") + self.path), body, hdr)
+                c.request(method, (UP.path.rstrip("/") + SUFFIX + self.path), body, hdr)
                 r = c.getresponse()
                 if r.status in (404, 502, 503, 504, 530) and attempt < 3 and "json" not in (r.getheader("content-type") or ""):  # tunnel edge page (stale or rotating domain), nothing sent yet
                     r.read(); c.close(); time.sleep(15 * (attempt + 1)); continue
