@@ -1,0 +1,84 @@
+name: trial
+# One PLE dev trial per task, in parallel, on fresh GitHub runners, graded by the task's own verifier.
+# Harness and task folders are encrypted release assets (TRIAL_KEY). Results come back encrypted.
+# model=stub: no model is called (pipeline check). model=oat: Claude Opus through oat_proxy.py with OAT_TOKEN.
+on:
+  workflow_dispatch:
+    inputs:
+      harness: {description: "release asset name of the harness bundle", default: "harness-v2yw.enc"}
+      tasks: {description: "JSON list of task names", default: '["seismic-diaphragm-shear"]'}
+      model: {description: "stub or oat", default: "stub"}
+      kit_ref: {description: "google-research/ple commit", default: "5cf736f"}
+      minutes: {description: "job timeout minutes", default: "340"}
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(inputs.minutes) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        task: ${{ fromJSON(inputs.tasks) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: ci}
+      - name: free disk
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost &
+          wait; df -h / | tail -1; nproc; free -g | head -2
+      - name: decrypt harness and task
+        env: {GH_TOKEN: "${{ github.token }}", TRIAL_KEY: "${{ secrets.TRIAL_KEY }}"}
+        run: |
+          printf %s "$TRIAL_KEY" > k
+          gh release download assets -R "${{ github.repository }}" -p "${{ inputs.harness }}" -p "task-${{ matrix.task }}.enc"
+          dec(){ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$1" -out "$2" -pass file:k; }
+          dec "${{ inputs.harness }}" h.tgz && mkdir -p sub && tar -C sub -xzf h.tgz && mv sub/build entry
+          dec "task-${{ matrix.task }}.enc" t.tgz && mkdir -p tasks && tar -C tasks -xzf t.tgz
+          rm -f k h.tgz t.tgz *.enc; ls tasks entry | head -30
+      - name: kit (stock + kit.patch) and harbor
+        run: |
+          git clone -q https://github.com/google-research/ple kit
+          git -C kit checkout -q "${{ inputs.kit_ref }}"
+          git -C kit apply ../ci/kit.patch
+          git -C kit diff --stat | tail -1
+      - uses: astral-sh/setup-uv@v5
+      - name: install
+        run: |
+          uv tool install -q harbor==0.20.0 --with websockets
+          cd kit && uv sync -q
+      - name: model
+        env: {OAT_TOKEN: "${{ secrets.OAT_TOKEN }}"}
+        run: |
+          KEY=$(openssl rand -hex 16); echo "::add-mask::$KEY"
+          if [ "${{ inputs.model }}" = oat ]; then
+            [ -n "$OAT_TOKEN" ] || { echo "no OAT_TOKEN secret"; exit 2; }
+            umask 077; printf %s "$OAT_TOKEN" > "$RUNNER_TEMP/oat"
+            BIND_ADDRS=127.0.0.1,172.17.0.1 MODEL_PROXY_KEY=$KEY OAT_TOKEN_FILE=$RUNNER_TEMP/oat USAGE_LOG=$PWD/usage.jsonl \
+              nohup python3 -I ci/oat_proxy.py 4202 > proxy.log 2>&1 &
+          else
+            nohup python3 ci/stub_model.py 4202 > proxy.log 2>&1 &
+          fi
+          sleep 2
+          printf 'MODEL_PROXY_URL=http://localhost:4202\nMODEL_PROXY_KEY=%s\n' "$KEY" > ci.env
+          curl -s -m 20 -X POST localhost:4202/v1/chat/completions -H "authorization: Bearer $KEY" -H 'content-type: application/json' \
+            -d '{"model":"claude-opus-5-5","max_tokens":8,"messages":[{"role":"user","content":"Say OK"}]}' | head -c 300; echo
+      - name: trial
+        run: |
+          cd kit
+          set +e
+          (time uv run python eval/run.py ../entry --env-file ../ci.env --tasks-dir ../tasks --tasks "${{ matrix.task }}" \
+             --trials 1 --attempts 1 --no-export --out ../out/${{ matrix.task }}) > ../trial.log 2>&1
+          echo "exit=$?" | tee -a ../trial.log
+          tail -40 ../trial.log
+          find ../out -name results.json -maxdepth 3 | head -3 | xargs -r cat | head -c 3000
+      - name: pack (encrypted)
+        if: always()
+        env: {TRIAL_KEY: "${{ secrets.TRIAL_KEY }}"}
+        run: |
+          printf %s "$TRIAL_KEY" > k
+          tar -czf r.tgz out trial.log proxy.log usage.jsonl 2>/dev/null || tar -czf r.tgz trial.log proxy.log
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in r.tgz -out result.enc -pass file:k; rm -f k r.tgz
+          ls -la result.enc
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "r-${{ matrix.task }}", path: result.enc, retention-days: 14}

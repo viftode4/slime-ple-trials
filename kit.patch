@@ -1,0 +1,111 @@
+diff --git a/eval/run.py b/eval/run.py
+index 6d2bde4..00e71aa 100644
+--- a/eval/run.py
++++ b/eval/run.py
+@@ -1127,24 +1127,25 @@ def agent_limited(text: str, seconds: int) -> str:
+   return with_setting(text, "agent", "timeout_sec", seconds)
+ 
+ 
+-def with_setting(text: str, name: str, key: str, value: float) -> str:
++def with_setting(text: str, name: str, key: str, value: float | str) -> str:
+   """Sets `key = value` in table `[name]` of `task.toml` content.
+ 
+   Args:
+     text: Original `task.toml` content.
+     name: The TOML table name (e.g. `"agent"`).
+     key: The key to set within `[name]`.
+-    value: The numeric value to write.
++    value: The TOML value to write.
+ 
+   Returns:
+     The updated `task.toml` text, appending `[name]` if not already present.
+   """
++  literal = json.dumps(value) if isinstance(value, str) else str(value)
+   out, table, done = [], "", False
+ 
+   def close() -> None:
+     nonlocal done
+     if table == name and not done:
+-      out.append(f"{key} = {value}")
++      out.append(f"{key} = {literal}")
+       done = True
+ 
+   for line in text.splitlines():
+@@ -1157,7 +1158,7 @@ def with_setting(text: str, name: str, key: str, value: float) -> str:
+     out.append(line)
+   close()
+   if not done:
+-    out.extend(["", f"[{name}]", f"{key} = {value}"])
++    out.extend(["", f"[{name}]", f"{key} = {literal}"])
+   return "\n".join(out) + "\n"
+ 
+ 
+@@ -1167,6 +1168,10 @@ def with_setting(text: str, name: str, key: str, value: float) -> str:
+ LOCAL_BUILD_SEC = 3600
+ 
+ 
++def task_image_tag(env_dir: pathlib.Path) -> str:
++  return f"plebench-task-content:{tree_sha256(env_dir)[:20]}"
++
++
+ def task_image(task: pathlib.Path) -> str:
+   """Builds the task's Docker image once and returns its tag.
+ 
+@@ -1186,7 +1191,7 @@ def task_image(task: pathlib.Path) -> str:
+     ImageNotBuilt: If the image build fails or times out.
+   """
+   env_dir = task / "environment"
+-  tag = f"plebench-task-{task.name}:{tree_sha256(env_dir)[:20]}"
++  tag = task_image_tag(env_dir)
+   with build.locked(
+       stack.cache_root() / "task-images" / tag.replace(":", "-"),
+       f"building {task.name}'s image",
+@@ -1367,7 +1372,8 @@ def stage_tasks(
+     if limit != spec.AGENT_TIMEOUT_SEC:
+       raise TasksError(f"{t}/task.toml: the agent time limit could not be set")
+     # Ensure cold local builds have at least LOCAL_BUILD_SEC.
+-    own = (task_toml(target).get("environment") or {}).get("build_timeout_sec")
++    environment = task_toml(target).get("environment") or {}
++    own = environment.get("build_timeout_sec")
+     try:
+       build_sec = max(float(own or 0), LOCAL_BUILD_SEC)
+     except (TypeError, ValueError):
+@@ -1407,6 +1413,14 @@ def stage_tasks(
+       (target / "tests" / "Dockerfile").write_text(
+           f"FROM {image}\nCOPY . /tests\n", encoding="utf-8"
+       )
++      # For Dockerfile-only tasks, the solver can use the verifier's base as-is.
++      # Preserve any authored Harbor Compose build and any explicit image.
++      if (not environment.get("docker_image")
++          and not (target / "environment" / "docker-compose.yaml").exists()):
++        toml.write_text(
++            with_setting(toml.read_text(encoding="utf-8"), "environment", "docker_image", image),
++            encoding="utf-8",
++        )
+     try:
+       by_judge = asks_judge(target)
+     except TaskError as exc:
+@@ -1448,6 +1462,9 @@ def select_tasks(arg: str | None, dev: dict[str, Any]) -> list[str]:
+       else list(dev)
+   )
+   unknown = [t for t in wanted if t not in dev]
++  # SLIME local patch: our own synthetic tasks (with --tasks-dir) for $0 harness debugging
++  if os.environ.get("SLIME_ALLOW_SYNTH") == "1":
++    unknown = []
+   if unknown or not wanted:
+     sys.exit(
+         f"not dev tasks: {', '.join(unknown) or '(none given)'} (the dev set:"
+diff --git a/kit/check.py b/kit/check.py
+index 998b960..9297959 100644
+--- a/kit/check.py
++++ b/kit/check.py
+@@ -1558,7 +1558,8 @@ class Checker:
+       rt: Container runtime environment and egress configuration.
+     """
+     r = self.report
+-    if not await self._model(sub, image, rt):
++    # SLIME local patch: a Claude subscription (OAuth) token cannot answer the raw-API probe; skip it for those.
++    if os.environ.get("SLIME_SKIP_MODEL_PROBE") != "1" and not await self._model(sub, image, rt):
+       return
+     async with self._running(sub, image, rt) as run:
+       if run is None:
