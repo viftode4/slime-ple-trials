@@ -39,6 +39,9 @@ class H(BaseHTTPRequestHandler):
         t0 = time.time()
         body = self.rfile.read(int(self.headers.get("content-length") or 0)) if method == "POST" else None
         hdr = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
+        # Cloudflare answers 403 "error code: 1010" to the Python-urllib agent the in-grader judge sends (probe run
+        # 51377690229, 23 Dec): every runner judge call failed and lv/eor graded 0. Send our own agent instead.
+        hdr = {k: v for k, v in hdr.items() if k.lower() != "user-agent"}; hdr["User-Agent"] = "slime-relay/1"
         if body is not None:
             hdr["content-length"] = str(len(body))
         sent = False
