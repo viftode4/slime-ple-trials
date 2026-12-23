@@ -7,7 +7,7 @@ on:
     inputs:
       harness: {description: "release asset name of the harness bundle", default: "harness-v2yw.enc"}
       tasks: {description: "JSON list of task names", default: '["seismic-diaphragm-shear"]'}
-      model: {description: "stub or oat", default: "stub"}
+      model: {description: "stub, stubtools (40 tool calls, no model: times the tool path) or oat", default: "stub"}
       kit_ref: {description: "google-research/ple commit", default: "5cf736f"}
       minutes: {description: "job timeout minutes", default: "340"}
       draws: {description: "JSON list of draw labels, one job per task x draw", default: '[1]'}
@@ -61,6 +61,8 @@ jobs:
             npm install -g -s @anthropic-ai/claude-code >/dev/null 2>&1 && claude --version
             CLAUDE_CODE_OAUTH_TOKEN=$OAT_TOKEN JUDGE_API_KEY=$KEY BIND_ADDRS=127.0.0.1,172.17.0.1 \
               nohup python3 -I ci/judge_shim.py 4101 > judge.log 2>&1 &
+          elif [ "${{ inputs.model }}" = stubtools ]; then
+            nohup python3 -I ci/stub_tools.py 4202 40 > proxy.log 2>&1 &
           else
             nohup python3 ci/stub_model.py 4202 > proxy.log 2>&1 &
           fi
@@ -77,6 +79,9 @@ jobs:
           echo "exit=$?" | tee -a ../trial.log
           tail -40 ../trial.log
           find ../out -name results.json -maxdepth 3 | head -3 | xargs -r cat | head -c 3000
+          echo; echo "tool-call times (s) from the harness log:"
+          find ../out -name slime-claude-code.txt | head -1 | xargs -r grep -hoE '^(exec|shell|write_file|read_file) .*\(([0-9.]+)s\)$' | grep -oE '^[a-z_]+|\([0-9.]+s\)$' | paste - - | sort | uniq -c | sort -rn | head -20
+          grep -h "starting round\|skipping review\|done:" $(find ../out -name slime-claude-code.txt | head -1) 2>/dev/null | cut -c1-200
       - name: pack (encrypted)
         if: always()
         env: {TRIAL_KEY: "${{ secrets.TRIAL_KEY }}"}
