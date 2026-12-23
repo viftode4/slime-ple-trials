@@ -98,6 +98,9 @@ jobs:
           gh run download "${{ inputs.regrade_run }}" -R "${{ github.repository }}" -n "r-${{ matrix.task }}-d${{ matrix.draw }}" -D prev
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in prev/result.enc -out prev/r.tgz -pass file:k && rm -f k
           tar -C prev -xzf prev/r.tgz && rm -f prev/r.tgz && mkdir -p out && cp -a prev/out/. out/
+          # the old grading's judge cache (possibly holding 'judge unavailable' answers) is not writable by the grader
+          # container: regrade 51392855561 failed on it with PermissionError (ple 23 Dec). Grade fresh.
+          find out -type d -name judge_cache -prune -exec rm -rf {} + ; chmod -R a+rwX out
           cd kit; set +e
           (time uv run python eval/run.py --regrade ../out/${{ matrix.task }} --env-file ../ci.env --tasks-dir ../tasks) > ../trial.log 2>&1
           echo "exit=$?" | tee -a ../trial.log; tail -30 ../trial.log
