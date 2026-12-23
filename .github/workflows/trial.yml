@@ -1,4 +1,5 @@
 name: trial
+run-name: "${{ inputs.harness }} draws ${{ inputs.draws }}${{ inputs.regrade_run && format(' regrade {0}', inputs.regrade_run) || '' }}"
 # One PLE dev trial per task, in parallel, on fresh GitHub runners, graded by the task's own verifier.
 # Harness and task folders are encrypted release assets (TRIAL_KEY). Results come back encrypted.
 # model=stub: no model is called (pipeline check). model=oat: Claude Opus through oat_proxy.py with OAT_TOKEN.
