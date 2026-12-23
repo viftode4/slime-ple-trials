@@ -80,7 +80,7 @@ jobs:
         env: {TRIAL_KEY: "${{ secrets.TRIAL_KEY }}"}
         run: |
           printf %s "$TRIAL_KEY" > k
-          tar -czf r.tgz out trial.log proxy.log judge.log usage.jsonl 2>/dev/null || tar -czf r.tgz trial.log proxy.log
+          tar --ignore-failed-read -czf r.tgz out trial.log proxy.log judge.log usage.jsonl 2>/dev/null; true
           openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in r.tgz -out result.enc -pass file:k; rm -f k r.tgz
           ls -la result.enc
       - if: always()
