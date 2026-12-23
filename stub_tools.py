@@ -2,6 +2,7 @@
 # No model: it measures the per-call time of the harness -> relay -> container path on this host.
 # Alternates write_file (5 KB) and shell (`python3 -c 'print(1)'`), then ends the turn.
 import json, sys, uuid
+from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 N = int(sys.argv[2]) if len(sys.argv) > 2 else 40
@@ -40,9 +41,10 @@ class H(BaseHTTPRequestHandler):
   def do_POST(self):
     n = int(self.headers.get("Content-Length") or 0)
     req = json.loads(self.rfile.read(n) or b"{}")
-    if self.path.endswith("/count_tokens"):
+    path = urlsplit(self.path).path.rstrip("/")   # Claude Code posts /v1/messages?beta=true
+    if path.endswith("/count_tokens"):
       return self.send(200, json.dumps({"input_tokens": 1}).encode())
-    if not self.path.endswith("/messages"):   # OpenAI-style probe
+    if not path.endswith("/messages"):   # OpenAI-style probe
       return self.send(200, json.dumps({"id": "stub", "object": "chat.completion", "model": req.get("model", ""),
         "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "OK"}}],
         "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}).encode())
