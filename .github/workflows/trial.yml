@@ -33,6 +33,7 @@ jobs:
           gh release download assets -R "${{ github.repository }}" -p "${{ inputs.harness }}" -p "task-${{ matrix.task }}.enc"
           dec(){ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$1" -out "$2" -pass file:k; }
           dec "${{ inputs.harness }}" h.tgz && mkdir -p sub && tar -C sub -xzf h.tgz && mv sub/build entry
+          [ -d entry/.git ] || (cd entry && git init -q -b main && git add -A && git -c user.name=SLIME -c user.email=ple@iftodo.ai commit -qm entry && git rev-parse --short HEAD)
           dec "task-${{ matrix.task }}.enc" t.tgz && mkdir -p tasks && tar -C tasks -xzf t.tgz
           rm -f k h.tgz t.tgz *.enc; ls tasks entry | head -30
       - name: kit (stock + kit.patch) and harbor
