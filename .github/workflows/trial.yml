@@ -14,6 +14,7 @@ on:
       draws: {description: "JSON list of draw labels, one job per task x draw", default: '[1]'}
       upstream_model: {description: "model=remote only: serve this model upstream instead of the declared one (oat_proxy ALT list; cross-model dev table only)", default: ""}
       regrade_run: {description: "if set: no harness run; regrade job r-TASK-dDRAW of this earlier run id (kit --regrade)", default: ""}
+      key_var: {description: "name the key in ci.env gets", default: "GEMINI_API_KEY"}
       gemini_key: {description: "optional: release asset holding an encrypted Gemini API key; appended to ci.env as GEMINI_API_KEY (entries declaring gemini/<model>)", default: ""}
 jobs:
   trial:
@@ -108,7 +109,7 @@ jobs:
           umask 077; printf %s "$TRIAL_KEY" > k
           curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o g.enc "https://github.com/${{ github.repository }}/releases/download/assets/${{ inputs.gemini_key }}"
           G=$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in g.enc -pass file:k); echo "::add-mask::$G"; rm -f k g.enc
-          printf 'GEMINI_API_KEY=%s\n' "$G" >> ci.env
+          printf '%s=%s\n' "${{ inputs.key_var }}" "$G" >> ci.env
           echo "gemini key added to ci.env"
       - name: regrade (instead of a harness run)
         if: inputs.regrade_run != ''
