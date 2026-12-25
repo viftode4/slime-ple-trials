@@ -15,6 +15,7 @@ on:
       upstream_model: {description: "model=remote only: serve this model upstream instead of the declared one (oat_proxy ALT list; cross-model dev table only)", default: ""}
       regrade_run: {description: "if set: no harness run; regrade job r-TASK-dDRAW of this earlier run id (kit --regrade)", default: ""}
       gemini_key: {description: "optional: release asset holding an encrypted Gemini API key; appended to ci.env as GEMINI_API_KEY (entries declaring gemini/<model>)", default: ""}
+      synth: {description: "1 = allow task names that are not dev tasks (SLIME_ALLOW_SYNTH, kit.patch select_tasks); for ple-lead's unseen projects", default: "0"}
 jobs:
   trial:
     runs-on: ubuntu-latest
@@ -126,6 +127,8 @@ jobs:
           echo "exit=$?" | tee -a ../trial.log; tail -30 ../trial.log
       - name: trial
         if: inputs.regrade_run == ''
+        env:
+          SLIME_ALLOW_SYNTH: ${{ inputs.synth }}
         run: |
           cd kit
           set +e
