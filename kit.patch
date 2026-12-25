@@ -1,5 +1,5 @@
 diff --git a/eval/run.py b/eval/run.py
-index 6d2bde4..00e71aa 100644
+index 6d2bde4..0578b97 100644
 --- a/eval/run.py
 +++ b/eval/run.py
 @@ -1127,24 +1127,25 @@ def agent_limited(text: str, seconds: int) -> str:
@@ -95,6 +95,16 @@ index 6d2bde4..00e71aa 100644
    if unknown or not wanted:
      sys.exit(
          f"not dev tasks: {', '.join(unknown) or '(none given)'} (the dev set:"
+@@ -3501,7 +3518,8 @@ def _main(argv: list[str] | None) -> int:
+   # Copy each task's deliverable paths out of the container when its session
+   # ends (see kit/capture.py).
+   agent["kwargs"]["deliverables"] = {
+-      t: list(dev[t].deliverables) for t in wanted
++      # SLIME local patch: synthetic tasks (SLIME_ALLOW_SYNTH) have no dev entry; capture nothing for them
++      t: list(dev[t].deliverables) if t in dev else [] for t in wanted
+   }
+   out = a.out or new_run_dir(name)
+   task_dirs, verifier_env, unbuilt = stage_for_run(found, out, judge)
 diff --git a/kit/check.py b/kit/check.py
 index 998b960..9297959 100644
 --- a/kit/check.py
