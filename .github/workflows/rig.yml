@@ -13,8 +13,8 @@ jobs:
         env: {TRIAL_KEY: "${{ secrets.TRIAL_KEY }}"}
         run: |
           printf '%s' "$TRIAL_KEY" > k
-          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o rig-all1.enc "https://github.com/${{ github.repository }}/releases/download/assets/rig-all1.enc"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in rig-all1.enc -out p.tgz -pass file:k; rm -f k
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o rig-all2.enc "https://github.com/${{ github.repository }}/releases/download/assets/rig-all2.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in rig-all2.enc -out p.tgz -pass file:k; rm -f k
           tar -xzf p.tgz; bash gh.sh ${{ matrix.part }}
       - name: pack (encrypted)
         if: always()
